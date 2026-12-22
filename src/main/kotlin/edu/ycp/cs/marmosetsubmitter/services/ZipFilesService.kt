@@ -1,10 +1,12 @@
+
 package edu.ycp.cs.marmosetsubmitter.services
 
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
-import com.intellij.openapi.progress.ProcessCanceledException
-import com.intellij.openapi.progress.ProgressIndicator
-import com.intellij.openapi.progress.ProgressManager
-import com.intellij.openapi.project.Project
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -14,9 +16,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Service that creates a zip file containing the student's project files
- * for submission to the Marmoset server. The zipping process runs in a
- * background thread with a progress dialog, allowing the user to monitor
- * progress and cancel the operation if needed.
+ * for submission to the Marmoset server.
  *
  * Files are included or excluded based on the following rules, all of
  * which are sourced from the project configuration file:
@@ -28,22 +28,19 @@ import java.util.zip.ZipOutputStream
  *   - Files with extensions in [excludedExtensions] are excluded
  *   - Directories with names in [excludedDirectories] are not recursed
  *     and their contents are excluded entirely
- *
- * @param project The current project.
+ *   - Wildcard patterns using '*' are supported for excluded filenames
+ *     and excluded directories.
  */
-class ZipFilesService(private val project: Project) {
+class ZipFilesService() {
 
     /**
      * Creates a zip file containing the project files that satisfy the
-     * specified inclusion and exclusion rules. The operation runs in a
-     * background thread managed by [ProgressManager], displaying a progress
-     * dialog with a cancel button. The progress indicator transitions from
-     * an indeterminate spinner during the file scanning phase to a
-     * determinate progress bar during the zipping phase.
+     * specified inclusion and exclusion rules.
      *
-     * If the user cancels the operation or an exception occurs during
-     * zipping, any partially created zip file is deleted before the
-     * exception is propagated to the caller.
+     * This function runs file operations on Dispatchers.IO and cooperates
+     * with coroutine cancellation. If the user cancels the operation or an
+     * exception occurs during zipping, any partially created zip file is
+     * deleted before the exception is propagated to the caller.
      *
      * @param zipFilename         The name of the zip file to create in the project
      *                            root directory. Any existing file with the same
@@ -79,94 +76,87 @@ class ZipFilesService(private val project: Project) {
      *                            assignment mapping file is structured. The zip
      *                            file is created inside this directory.
      * @return A [File] reference to the created zip file.
-     * @throws ProcessCanceledException if the user clicks the cancel button
-     *                                  in the progress dialog.
-     * @throws IllegalStateException    if the project base path cannot be determined.
-     * @throws Exception                if an IO error occurs while creating the zip file.
+     * @throws IllegalStateException    if the zip file already exists and cannot be deleted
      */
-    fun zipProject(
+    suspend fun zipProject(
         zipFilename: String,
         allowedFilenames: Set<String>? = null,   // null = no restriction
         allowedExtensions: Set<String>? = null,  // null = allow all
         excludedExtensions: Set<String>,
         excludedFilenames: Set<String>,
         excludedDirectories: Set<String>,
-        submissionDir: File                      // in mode 1 (direct submission) = project root;
+        submissionDir: File,                     // in mode 1 (direct submission) = project root;
                                                  // in mode 2 (run config based submission) = directory specified in mapping file
-    ): File {
+        inProgressText: (String) -> Unit,
+        inProgressFraction: (Double?) -> Unit
+    ): File = withContext(Dispatchers.IO) {
         val baseDirPath = submissionDir.toPath()
         val zipFile = File(submissionDir, zipFilename)
+        val job = currentCoroutineContext()[Job]?: error(MarmosetSubmitterBundle.message("zipFilesService.error.noJob"))
+        var zippedSuccessfully = false
 
-        // remove previous zip file if one exists
-        if (zipFile.exists()) {
-            zipFile.delete()
-        }
+        try {
+            job.ensureActive()
 
-        // variable to shuttle general exceptions out of the lambda
-        // exceptions might include disk writing issues, etc.
-        var zipException: Exception? = null
+            // remove an existing zip archive, if one exists
+            if (zipFile.exists() && !zipFile.delete()) {
+                error(MarmosetSubmitterBundle.message("zipFilesService.error.cannotDeleteExistingZipFile", zipFile.absolutePath))
+            }
 
-        val zippedSuccessfully = ProgressManager.getInstance().runProcessWithProgressSynchronously(
-            {
-                val indicator: ProgressIndicator = ProgressManager.getInstance().progressIndicator
+            inProgressText(MarmosetSubmitterBundle.message("zipFilesService.scanningProjectFiles"))
+            inProgressFraction(null)  // set reporter fraction to null to use indeterminate progress bar while scanning
 
-                indicator.text = MarmosetSubmitterBundle.message("zipFilesService.scanningProjectFiles")
-                indicator.isIndeterminate = true
-
-                // create list of files to zip
-                val filesToZip = submissionDir.walkTopDown()
-                    .onEnter { dir ->
-                        ProgressManager.checkCanceled()
-                        !matchesAnyPattern(dir.name, excludedDirectories)
-                    }
-                    .filter { it.isFile }
-                    .filter { !matchesAnyPattern(it.name, excludedFilenames) }
-                    .filter { !excludedExtensions.contains(it.extension.lowercase()) }
-                    .filter { allowedExtensions == null || allowedExtensions.contains(it.extension.lowercase()) }
-                    .filter { allowedFilenames == null || allowedFilenames.contains(it.name) }
-                    .toList()
-
-                indicator.isIndeterminate = false
-
-                try {
-                    ZipOutputStream(FileOutputStream(zipFile)).use { zipOut ->
-                        filesToZip.forEachIndexed { index, file ->
-                            ProgressManager.checkCanceled()
-                            indicator.text = MarmosetSubmitterBundle.message("zipFilesService.zippingFile", file.relativeTo(submissionDir))
-                            indicator.fraction = (index + 1).toDouble() / filesToZip.size
-                            addFileToZip(file, baseDirPath, zipOut)
-                        }
-                    }
-                } catch (e: Exception) {
-                    // Don't catch ProcessCanceledException which is generated when using clicks
-                    // the cancel button ... let it propagate normally so runProcessWithProgressSynchronously
-                    // can handle cancellation and return false. ProcessCanceledException will get rethrown
-                    // outside of lambda
-                    if (e is ProcessCanceledException) throw e
-                    zipException = e  // shuttle other non-cancellation exceptions out
+            // create list of files to zip
+            val filesToZip = submissionDir.walkTopDown()
+                .onEnter { dir ->
+                    job.ensureActive()
+                    !matchesAnyPattern(dir.name, excludedDirectories)
                 }
-            },
-            MarmosetSubmitterBundle.message("zipFilesService.creatingArchive"),
-            true,
-            project
-        )
+                .filter {
+                    job.ensureActive()
+                    it.isFile
+                }
+                .filter {
+                    job.ensureActive()
+                    !matchesAnyPattern(it.name, excludedFilenames)
+                }
+                .filter {
+                    job.ensureActive()
+                    !excludedExtensions.contains(it.extension.lowercase())
+                }
+                .filter {
+                    job.ensureActive()
+                    (allowedExtensions == null) || allowedExtensions.contains(it.extension.lowercase())
+                }
+                .filter {
+                    job.ensureActive()
+                    (allowedFilenames == null) || allowedFilenames.contains(it.name)
+                }
+                .toList()
 
-        // rethrow any non-cancellation exception that occurred inside the lambda
-        zipException?.let {
-            if (zipFile.exists()) {
+            job.ensureActive()
+            inProgressFraction(0.0)  // set progress to 0 since files have not yet started zipping
+
+            // create the zip file
+            ZipOutputStream(FileOutputStream(zipFile)).use { zipOut ->
+                filesToZip.forEachIndexed { index, file ->
+                    job.ensureActive()
+                    inProgressText(MarmosetSubmitterBundle.message("zipFilesService.zippingFile", file.relativeTo(submissionDir)))
+                    addFileToZip(job, file, baseDirPath, zipOut)
+                    inProgressFraction((index + 1).toDouble() / filesToZip.size.coerceAtLeast(1))
+                }
+            }
+
+            job.ensureActive()
+            inProgressFraction(1.0)
+            zippedSuccessfully = true
+            zipFile
+        } finally {
+            // delete a partial zip archive if cancellation or an exception prevented successful completion.
+            if (!zippedSuccessfully && zipFile.exists()) {
                 zipFile.delete()
             }
-            throw it
         }
-
-        // user clicked cancel button, propagate ProcessCanceledException
-        if (!zippedSuccessfully) {
-            if (zipFile.exists()) {
-                zipFile.delete()
-            }
-            throw ProcessCanceledException()
-        }
-        return zipFile
     }
 
     /**
@@ -201,42 +191,46 @@ class ZipFilesService(private val project: Project) {
      * Adds a single file to the zip archive as a [ZipEntry]. The entry path
      * is the file's path relative to the project base directory, with
      * backslashes replaced by forward slashes for cross-platform compatibility.
-     * File bytes are written using [copyStreamWithCancelCheck] to support
-     * cancellation during writing.
+     * File bytes are written using [copyStream] which supports cancellation during
+     * writing.
      *
+     * @param job         The current [Job]
      * @param file        The file to add to the zip archive.
      * @param baseDirPath The project base directory path, used to compute
      *                    the relative entry path within the zip file.
      * @param zipOut      The [ZipOutputStream] to write the file entry to.
-     * @throws ProcessCanceledException if the user cancels the operation
-     *                                  during the file write.
+     * @throws CancellationException if the user cancels the operation
+     *                               between chunks.
      */
-    private fun addFileToZip(file: File, baseDirPath: Path, zipOut: ZipOutputStream) {
+    private fun addFileToZip(job: Job, file: File, baseDirPath: Path, zipOut: ZipOutputStream) {
+        job.ensureActive()
+
         val relativeZipPath = baseDirPath
             .relativize(file.toPath())
             .toString()
             .replace("\\", "/")
 
         zipOut.putNextEntry(ZipEntry(relativeZipPath))
-        file.inputStream().use { input -> copyStreamWithCancelCheck(input, zipOut) }
+        file.inputStream().use { input -> copyStream(job, input, zipOut) }
         zipOut.closeEntry()
     }
 
     /**
      * Copies bytes from the input stream to the zip output stream in 8KB
-     * chunks, calling [ProgressManager.checkCanceled] between each chunk
+     * chunks. Checks to see if current job is still active between each chunk
      * to support cancellation of large file writes.
      *
+     * @param job    The current [Job]
      * @param input  The input stream to read file bytes from.
      * @param zipOut The [ZipOutputStream] to write the bytes to.
-     * @throws ProcessCanceledException if the user cancels the operation
-     *                                  between chunks.
+     * @throws CancellationException if the user cancels the operation
+     *                               between chunks.
      */
-    private fun copyStreamWithCancelCheck(input: InputStream, zipOut: ZipOutputStream) {
+    private fun copyStream(job: Job, input: InputStream, zipOut: ZipOutputStream) {
         val buffer = ByteArray(8192)
         var bytesRead: Int
         while (input.read(buffer).also { bytesRead = it } != -1) {
-            ProgressManager.checkCanceled()
+            job.ensureActive()
             zipOut.write(buffer, 0, bytesRead)
         }
     }

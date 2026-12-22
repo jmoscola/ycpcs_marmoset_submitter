@@ -1,6 +1,11 @@
 package edu.ycp.cs.marmosetsubmitter.services
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -34,13 +39,44 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         }
     }
 
+    /**
+     * Adapter for the suspending [ZipFilesService.zipProject]. Blocks
+     * until zipping finishes, and fails the test (instead of hanging it) if
+     * that takes longer than 10 seconds.
+     */
+    private fun zip(
+        zipFilename: String = "test.zip",
+        allowedFilenames: Set<String>? = null,
+        allowedExtensions: Set<String>? = null,
+        excludedExtensions: Set<String> = emptySet(),
+        excludedFilenames: Set<String> = emptySet(),
+        excludedDirectories: Set<String> = emptySet(),
+        submissionDir: File = projectDir,
+        inProgressText: (String) -> Unit = {},
+        inProgressFraction: (Double?) -> Unit = {}
+    ): File = runBlocking {
+        withTimeout(30_000) {
+            ZipFilesService().zipProject(
+                zipFilename         = zipFilename,
+                allowedFilenames    = allowedFilenames,
+                allowedExtensions   = allowedExtensions,
+                excludedExtensions  = excludedExtensions,
+                excludedFilenames   = excludedFilenames,
+                excludedDirectories = excludedDirectories,
+                submissionDir       = submissionDir,
+                inProgressText      = inProgressText,
+                inProgressFraction  = inProgressFraction
+            )
+        }
+    }
+
     // ── Basic zipping - Mode 1 (project root) ────────────────────────────────
 
     fun testZipProjectCreatesZipFile() {
         createFile("main.cpp")
         createFile("main.h")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -57,7 +93,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.h")
         createFile("README.md")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -74,7 +110,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
     fun testZipFileIsCreatedInProjectRootInModeOne() {
         createFile("main.cpp")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -93,7 +129,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("CS370_Assign01_Fa25/main.cpp")
         createFile("CS370_Assign01_Fa25/main.h")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "assign01_submission.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -112,7 +148,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("CS370_Assign01_Fa25/main.h")
         createFile("CS370_Assign02_Fa25/main.cpp") // different assignment - should not be included
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "assign01_submission.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -132,7 +168,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         subDir.mkdirs()
         createFile("CS370_Assign01_Fa25/main.cpp")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "assign01_submission.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -153,7 +189,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.h")
         createFile("notes.txt")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             allowedExtensions   = setOf("cpp", "h"),
             excludedExtensions  = emptySet(),
@@ -172,7 +208,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.cpp")
         createFile("main.h")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             allowedExtensions   = emptySet(),
             excludedExtensions  = emptySet(),
@@ -191,7 +227,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.h")
         createFile("Flags.h")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             allowedFilenames    = setOf("main.cpp", "main.h"),
             excludedExtensions  = emptySet(),
@@ -210,7 +246,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.cpp")
         createFile("main.h")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             allowedFilenames    = emptySet(),
             excludedExtensions  = emptySet(),
@@ -227,7 +263,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.h")
         createFile("helper.cpp")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             allowedExtensions   = setOf("cpp"),
             allowedFilenames    = setOf("main.cpp", "main.h"),
@@ -250,7 +286,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("Flags.h")
         createFile("tests.cpp")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = setOf("Flags.h", "tests.cpp"),
@@ -271,7 +307,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.o")
         createFile("main.d")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = setOf("o", "d"),
             excludedFilenames   = emptySet(),
@@ -289,7 +325,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.CPP")
         createFile("main.h")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = setOf("cpp"),
             excludedFilenames   = emptySet(),
@@ -309,7 +345,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("build/output.o")
         createFile("build/output.d")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -326,7 +362,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("main.cpp")
         createFile("src/build/output.o")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -346,7 +382,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("anotherTest_output.txt")
         createFile("main.cpp")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = setOf("*_output.txt"),
@@ -365,7 +401,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("filename99.txt")
         createFile("main.cpp")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = setOf("filename*.txt"),
@@ -384,7 +420,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile(".DS_Store")
         createFile("main.cpp")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = setOf(".DS_Store", "*_output.txt"),
@@ -405,7 +441,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("cmake-build-debug/output.o")
         createFile("cmake-build-release/output.o")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -424,7 +460,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         createFile("build/output.o")
         createFile("cmake-build-debug/output.o")
 
-        val zipFile = ZipFilesService(project).zipProject(
+        val zipFile = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -445,7 +481,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         val zipFile = File(projectDir, "test.zip")
         zipFile.writeText("old content")
 
-        val result = ZipFilesService(project).zipProject(
+        val result = zip(
             zipFilename         = "test.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -465,7 +501,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         val zipFile = File(subDir, "assign01_submission.zip")
         zipFile.writeText("old content")
 
-        val result = ZipFilesService(project).zipProject(
+        val result = zip(
             zipFilename         = "assign01_submission.zip",
             excludedExtensions  = emptySet(),
             excludedFilenames   = emptySet(),
@@ -476,5 +512,53 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         assertTrue(result.exists())
         assertEquals(subDir, result.parentFile)
         assertFalse(result.readText().startsWith("old content"))
+    }
+
+    // ── Progress reporting and zip cancellation ──────────────────────────────
+
+    fun testProgressIsReported() {
+        createFile("main.cpp")
+        createFile("main.h")
+
+        val texts = mutableListOf<String>()
+        val fractions = mutableListOf<Double?>()
+        zip(inProgressText = { texts += it }, inProgressFraction = { fractions += it })
+
+        // scanning phase is indeterminate, then determinate, ending at 100%
+        assertEquals(MarmosetSubmitterBundle.message("zipFilesService.scanningProjectFiles"), texts.first())
+        assertNull(fractions.first())
+        assertEquals(1.0, fractions.last())
+        val values = fractions.filterNotNull()
+        assertEquals(values.sorted(), values)   // never goes backwards
+        assertTrue(texts.any { it.contains("main.cpp") })
+        assertTrue(texts.any { it.contains("main.h") })
+    }
+
+    fun testCancelingDeletesPartialZip() {
+        createFile("a.txt")
+        createFile("b.txt")
+        createFile("c.txt")
+
+        var zipJob: Job? = null
+        runBlocking {
+            withTimeout(30_000) {
+                zipJob = launch {
+                    ZipFilesService().zipProject(
+                        zipFilename         = "test.zip",
+                        excludedExtensions  = emptySet(),
+                        excludedFilenames   = emptySet(),
+                        excludedDirectories = emptySet(),
+                        submissionDir       = projectDir,
+                        // cancel as soon as the first file starts zipping
+                        inProgressText      = { text -> if (text.contains(".txt")) zipJob?.cancel() },
+                        inProgressFraction  = {}
+                    )
+                }
+                zipJob?.join()
+            }
+        }
+
+        assertTrue(zipJob!!.isCancelled)
+        assertFalse(File(projectDir, "test.zip").exists())
     }
 }
