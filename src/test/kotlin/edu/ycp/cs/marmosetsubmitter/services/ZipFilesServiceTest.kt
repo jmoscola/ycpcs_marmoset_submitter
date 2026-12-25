@@ -557,7 +557,6 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
                 zipJob?.join()
             }
         }
-
         assertTrue(zipJob!!.isCancelled)
         assertFalse(File(projectDir, "test.zip").exists())
     }
