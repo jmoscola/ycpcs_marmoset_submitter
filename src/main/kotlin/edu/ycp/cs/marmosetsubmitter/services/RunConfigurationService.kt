@@ -29,3 +29,9 @@ class RunConfigurationService(private val project: Project) {
         }
     }
 }
+
+/**
+ * Exception thrown by [SubmitAction] if no run configuration is
+ * selected or the IDE does not support run configurations.
+ */
+class NoRunConfigurationException : Exception()

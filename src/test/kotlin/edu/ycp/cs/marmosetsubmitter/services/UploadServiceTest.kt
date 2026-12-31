@@ -17,17 +17,20 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MalformedURLException
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.milliseconds
 
 class UploadServiceTest : BasePlatformTestCase() {
 
@@ -103,7 +106,7 @@ class UploadServiceTest : BasePlatformTestCase() {
         file: File = zipFile,
         service: UploadService = UploadService()
     ) = runBlocking {
-        withTimeout(30_000) {
+        withTimeout(30_000.milliseconds) {
             service.upload(file, credentials, assignmentInfo, url)
         }
     }
@@ -114,7 +117,7 @@ class UploadServiceTest : BasePlatformTestCase() {
      * thread timing. Returns true if the coroutine ended up canceled.
      */
     private fun uploadInAlreadyCanceledCoroutine(service: UploadService): Boolean = runBlocking {
-        withTimeout(30_000) {
+        withTimeout(30_000.milliseconds) {
             val job = launch(start = CoroutineStart.UNDISPATCHED) {
                 currentCoroutineContext().job.cancel()
                 service.upload(zipFile, credentials, assignmentInfo, baseUrl)
@@ -122,7 +125,7 @@ class UploadServiceTest : BasePlatformTestCase() {
             job.join()
             // Grace period so a buggy worker would have sent its request by now.
             // This can only make a pass slightly less conclusive, never cause a failure.
-            delay(300)
+            delay(300.milliseconds)
             job.isCancelled
         }
     }
@@ -205,12 +208,20 @@ class UploadServiceTest : BasePlatformTestCase() {
 
     fun testUploadThrowsUploadExceptionOn403() {
         onRequest = { respond(it, 403, "Forbidden") }
-        assertEquals(403, expectThrows<UploadException> { upload() }.responseCode)
+        val error = expectThrows<UploadException> { upload() }
+
+        assertEquals(403, error.responseCode)
+        assertTrue(error.message!!.contains(credentials.username))
     }
 
     fun testUploadThrowsUploadExceptionOn404() {
         onRequest = { respond(it, 404, "Not Found") }
-        assertEquals(404, expectThrows<UploadException> { upload() }.responseCode)
+        val error = expectThrows<UploadException> { upload() }
+
+        assertEquals(404, error.responseCode)
+        assertTrue(error.message!!.contains(assignmentInfo.semester))
+        assertTrue(error.message!!.contains(assignmentInfo.courseName))
+        assertTrue(error.message!!.contains(assignmentInfo.projectNumber))
     }
 
     fun testUploadExceptionMessageIncludesServerResponseBody() {
@@ -233,9 +244,19 @@ class UploadServiceTest : BasePlatformTestCase() {
         expectThrows<MalformedURLException> { upload(url = "foo://bar") }
     }
 
-    fun testUploadFailsWithIOExceptionWhenServerUnreachable() {
+    fun testUploadReportsConnectionFailureWithUploadException() {
         val closedPort = ServerSocket(0).use { it.localPort }
-        expectThrows<IOException> { upload(url = "http://127.0.0.1:$closedPort/submit") }
+        val error = expectThrows<UploadException> { upload(url = "http://127.0.0.1:$closedPort/submit") }
+
+        assertTrue(error.cause is ConnectException)
+        assertTrue(error.message!!.contains("Could not connect to the Marmoset server"))
+    }
+
+    fun testUploadReportsUnknownHostWithUploadException() {
+        val error = expectThrows<UploadException> { upload(url = "http://marmoset-submit-test.invalid/submit") }
+
+        assertTrue(error.cause is UnknownHostException)
+        assertTrue(error.message!!.contains("Could not resolve the Marmoset server address"))
     }
 
     fun testUploadFailsWhenZipFileIsMissingAndSendsNothing() {
@@ -246,7 +267,10 @@ class UploadServiceTest : BasePlatformTestCase() {
 
     fun testUploadTimesOutWhenServerDoesNotRespond() {
         onRequest = { release.await(10, TimeUnit.SECONDS); respond(it, 200) }
-        expectThrows<SocketTimeoutException> { upload(service = UploadService(readTimeoutMs = 500)) }
+        val error = expectThrows<UploadException> { upload(service = UploadService(readTimeoutMs = 500)) }
+
+        assertTrue(error.cause is SocketTimeoutException)
+        assertTrue(error.message!!.contains(MarmosetSubmitterBundle.message("uploadService.error.timeout")))
     }
 
     // ── coroutine behavior and cancellation ──────────────────────────────────
@@ -259,9 +283,9 @@ class UploadServiceTest : BasePlatformTestCase() {
         val ticks = AtomicInteger()
 
         runBlocking {
-            withTimeout(30_000) {
+            withTimeout(30_000.milliseconds) {
                 val upload = launch { UploadService().upload(zipFile, credentials, assignmentInfo, baseUrl) }
-                val ticker = launch { repeat(5) { delay(50); ticks.incrementAndGet() } }
+                val ticker = launch { repeat(5) { delay(50.milliseconds); ticks.incrementAndGet() } }
 
                 ticker.join()
                 // The caller's event loop kept running while the upload was in flight.
@@ -322,7 +346,7 @@ class UploadServiceTest : BasePlatformTestCase() {
             val url = "http://127.0.0.1:${rawServer.localPort}/submit"
 
             runBlocking {
-                withTimeout(30_000) {
+                withTimeout(30_000.milliseconds) {
                     val job = launch { UploadService().upload(zipFile, credentials, assignmentInfo, url) }
 
                     // wait off the event loop so the launched upload can run
@@ -334,7 +358,7 @@ class UploadServiceTest : BasePlatformTestCase() {
                     }
 
                     job.cancel()
-                    withTimeout(5_000) { job.join() }
+                    withTimeout(5_000.milliseconds) { job.join() }
                     assertTrue(job.isCancelled)
                 }
             }

@@ -6,8 +6,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.jetbrains.annotations.NonNls
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
@@ -59,10 +64,9 @@ class UploadService(
      * @param submissionUrl  The URL of the Marmoset submission server,
      *                       sourced from the project configuration file.
      *
-     * @throws UploadException       if the Marmoset server returns a non-2xx HTTP response code
+     * @throws UploadException       if the server returns a non-2xx response or a network failure occurs.
      * @throws CancellationException if the upload is canceled through coroutine cancellation.
-     * @throws IOException           if an I/O error occurs while establishing the connection,
-     *                               transmitting the archive, or receiving the server response.
+     * @throws IOException           if the archive file cannot be opened.
      * @throws URISyntaxException    if [submissionUrl] is not a valid URI.
      * @throws MalformedURLException if the URI cannot be converted to a URL.
      */
@@ -90,12 +94,12 @@ class UploadService(
                 Runnable {
                     try {
                         uploadBlocking(
-                            zipFile = zipFile,
-                            credentials = credentials,
-                            assignmentInfo = assignmentInfo,
-                            submissionUrl = submissionUrl,
+                            zipFile          = zipFile,
+                            credentials      = credentials,
+                            assignmentInfo   = assignmentInfo,
+                            submissionUrl    = submissionUrl,
                             activeConnection = activeConnection,
-                            isActive = { continuation.isActive }
+                            isActive         = { continuation.isActive }
                         )
                         continuation.resume(Unit)  // resume continuation
                     } catch (t: Throwable) {
@@ -142,9 +146,9 @@ class UploadService(
      *                         coroutine's continuation remains active, and false
      *                         after cancellation.
      *
-     * @throws UploadException       if the server returns a non-2xx HTTP response code.
+     * @throws UploadException       if the server returns a non-2xx response or a network failure occurs.
      * @throws CancellationException if cancellation is detected while performing the upload.
-     * @throws IOException           if a network or IO error occurs during the upload.
+     * @throws IOException           if the archive file cannot be opened.
      * @throws URISyntaxException    if [submissionUrl] is not a valid URI.
      * @throws MalformedURLException if the URI cannot be converted to a URL.
      */
@@ -240,11 +244,51 @@ class UploadService(
                     ?.bufferedReader(Charsets.UTF_8)
                     ?.use { it.readText() }
                     ?: MarmosetSubmitterBundle.message("uploadService.error.noMessage")
-                throw UploadException(
-                    responseCode,
-                    MarmosetSubmitterBundle.message("uploadService.error.uploadFailed", responseCode, message)
-                )
+                val errorMessage = when (responseCode) {
+                    403 -> MarmosetSubmitterBundle.message(
+                        "uploadService.error.http403",
+                        credentials.username
+                    )
+                    404 -> MarmosetSubmitterBundle.message(
+                        "uploadService.error.http404",
+                        assignmentInfo.semester,
+                        assignmentInfo.courseName,
+                        assignmentInfo.projectNumber
+                    )
+                    else -> MarmosetSubmitterBundle.message(
+                        "uploadService.error.uploadFailed",
+                        responseCode,
+                        message
+                    )
+                }
+                throw UploadException(responseCode, errorMessage)
             }
+        } catch (e: UnknownHostException) {
+            throw UploadException(
+                message = MarmosetSubmitterBundle.message("uploadService.error.unknownHost", e.message ?: ""),
+                cause = e
+            )
+        } catch (e: ConnectException) {
+            throw UploadException(
+                message = MarmosetSubmitterBundle.message("uploadService.error.connect", e.message ?: ""),
+                cause = e
+            )
+        } catch (e: SocketTimeoutException) {
+            throw UploadException(
+                message = MarmosetSubmitterBundle.message("uploadService.error.timeout"),
+                cause = e
+            )
+        } catch (e: IOException) {
+            if (e is FileNotFoundException) {
+                throw e
+            }
+            throw UploadException(
+                message = MarmosetSubmitterBundle.message(
+                    "uploadService.error.network",
+                    e.message ?: MarmosetSubmitterBundle.message("uploadService.error.unknown")
+                ),
+                cause = e
+            )
         } finally {
             activeConnection.compareAndSet(connection, null)
             connection.disconnect()
@@ -253,12 +297,15 @@ class UploadService(
 }
 
 /**
- * Exception thrown by [UploadService] when the Marmoset submission server
- * returns a non-2xx HTTP response code. Carries the HTTP response code so
- * that callers can provide specific error messages for known failure cases
- * such as invalid credentials (403) or invalid course or assignment name (404).
+ * Exception thrown by [UploadService] when an upload or network operation fails.
+ * Carries an HTTP response code when the server returned a non-2xx response.
  *
- * @param responseCode The HTTP response code returned by the server.
+ * @param responseCode The HTTP response code returned by the server, or null for a network failure.
  * @param message      A descriptive message describing the failure.
+ * @param cause        The underlying network failure, if any.
  */
-class UploadException(val responseCode: Int, message: String) : Exception(message)
+class UploadException(
+    val responseCode: Int? = null,
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)

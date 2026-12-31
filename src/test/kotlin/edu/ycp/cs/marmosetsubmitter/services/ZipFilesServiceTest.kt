@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.zip.ZipFile
+import kotlin.time.Duration.Companion.milliseconds
 
 class ZipFilesServiceTest : BasePlatformTestCase() {
 
@@ -55,7 +56,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         inProgressText: (String) -> Unit = {},
         inProgressFraction: (Double?) -> Unit = {}
     ): File = runBlocking {
-        withTimeout(30_000) {
+        withTimeout(30_000.milliseconds) {
             ZipFilesService().zipProject(
                 zipFilename         = zipFilename,
                 allowedFilenames    = allowedFilenames,
@@ -541,7 +542,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
 
         var zipJob: Job? = null
         runBlocking {
-            withTimeout(30_000) {
+            withTimeout(30_000.milliseconds) {
                 zipJob = launch {
                     ZipFilesService().zipProject(
                         zipFilename         = "test.zip",
@@ -554,7 +555,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
                         inProgressFraction  = {}
                     )
                 }
-                zipJob?.join()
+                zipJob.join()
             }
         }
         assertTrue(zipJob!!.isCancelled)

@@ -29,6 +29,9 @@ val localProperties = Properties().apply {
 // Set the JVM language level used to build the project.
 kotlin {
     jvmToolchain(25)
+//    compilerOptions {
+//        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_1)
+//    }
 }
 
 // Configure project's dependencies

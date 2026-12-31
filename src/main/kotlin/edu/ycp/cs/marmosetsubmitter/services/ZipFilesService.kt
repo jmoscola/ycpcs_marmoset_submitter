@@ -2,11 +2,9 @@
 package edu.ycp.cs.marmosetsubmitter.services
 
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -37,10 +35,10 @@ class ZipFilesService() {
      * Creates a zip file containing the project files that satisfy the
      * specified inclusion and exclusion rules.
      *
-     * This function runs file operations on Dispatchers.IO and cooperates
-     * with coroutine cancellation. If the user cancels the operation or an
-     * exception occurs during zipping, any partially created zip file is
-     * deleted before the exception is propagated to the caller.
+     * This function performs blocking file operations and cooperates with
+     * coroutine cancellation. Call it from Dispatchers.IO. If the user cancels
+     * the operation or an exception occurs during zipping, any partially
+     * created zip file is deleted before the exception is propagated to the caller.
      *
      * @param zipFilename         The name of the zip file to create in the project
      *                            root directory. Any existing file with the same
@@ -89,7 +87,7 @@ class ZipFilesService() {
                                                  // in mode 2 (run config based submission) = directory specified in mapping file
         inProgressText: (String) -> Unit,
         inProgressFraction: (Double?) -> Unit
-    ): File = withContext(Dispatchers.IO) {
+    ): File {
         val baseDirPath = submissionDir.toPath()
         val zipFile = File(submissionDir, zipFilename)
         val job = currentCoroutineContext()[Job]?: error(MarmosetSubmitterBundle.message("zipFilesService.error.noJob"))
@@ -150,7 +148,7 @@ class ZipFilesService() {
             job.ensureActive()
             inProgressFraction(1.0)
             zippedSuccessfully = true
-            zipFile
+            return zipFile
         } finally {
             // delete a partial zip archive if cancellation or an exception prevented successful completion.
             if (!zippedSuccessfully && zipFile.exists()) {

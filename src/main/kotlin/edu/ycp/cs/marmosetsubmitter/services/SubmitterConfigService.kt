@@ -44,7 +44,7 @@ import java.util.Properties
  *                                  "assign01_submission.zip"). Defaults to "_submission"
  *                                  if not specified.
  */
-data class ProjectConfig(
+data class PluginConfig(
     val submissionUrl: String,            // required
     val assignmentInfoFilename: String,   // required
     val useRunConfigurationBasedSubmissions: Boolean, // true = mapping file mode; false = direct file mode
@@ -79,7 +79,7 @@ data class ProjectConfig(
  *
  * @param project The current project, used to resolve the project
  *                root directory.
- * @see ProjectConfig
+ * @see PluginConfig
  */
 class SubmitterConfigService(private val project: Project) {
 
@@ -107,12 +107,12 @@ class SubmitterConfigService(private val project: Project) {
      *   - excludedExtensions    (default: empty - exclude nothing)
      *   - zipFilenameSuffix     (default: "_submission")
      *
-     * @return A [ProjectConfig] containing the parsed configuration values.
+     * @return A [PluginConfig] containing the parsed configuration values.
      * @throws IllegalStateException if the project base path cannot be
      *         determined, if the configuration file does not exist, or if
      *         a required property is absent from the configuration file.
      */
-    fun load(): ProjectConfig {
+    fun load(): PluginConfig {
         val basePath = project.basePath
             ?: error(MarmosetSubmitterBundle.message("submitterConfigService.error.projectPathNotFound"))
 
@@ -125,7 +125,7 @@ class SubmitterConfigService(private val project: Project) {
         val props = Properties()
         configFile.inputStream().use { props.load(it) }
 
-        return ProjectConfig(
+        return PluginConfig(
             submissionUrl                       = props.require("submissionUrl"),
             assignmentInfoFilename              = props.require("assignmentInfoFilename"),
             useRunConfigurationBasedSubmissions = props.getProperty("useRunConfigurationBasedSubmissions", "false").toBoolean(),
