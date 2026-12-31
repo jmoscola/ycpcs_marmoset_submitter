@@ -1,6 +1,7 @@
 
 package edu.ycp.cs.marmosetsubmitter.services
 
+import com.intellij.platform.util.progress.reportProgressScope
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,10 +36,11 @@ class ZipFilesService() {
      * Creates a zip file containing the project files that satisfy the
      * specified inclusion and exclusion rules.
      *
-     * This function performs blocking file operations and cooperates with
-     * coroutine cancellation. Call it from Dispatchers.IO. If the user cancels
-     * the operation or an exception occurs during zipping, any partially
-     * created zip file is deleted before the exception is propagated to the caller.
+     * This function reports each file as a coroutine progress step, performs
+     * blocking file operations, and cooperates with coroutine cancellation. Call
+     * it from Dispatchers.IO. If the user cancels the operation or an exception
+     * occurs during zipping, any partially created zip file is deleted before
+     * the exception is propagated to the caller.
      *
      * @param zipFilename         The name of the zip file to create in the project
      *                            root directory. Any existing file with the same
@@ -83,10 +85,8 @@ class ZipFilesService() {
         excludedExtensions: Set<String>,
         excludedFilenames: Set<String>,
         excludedDirectories: Set<String>,
-        submissionDir: File,                     // in mode 1 (direct submission) = project root;
-                                                 // in mode 2 (run config based submission) = directory specified in mapping file
-        inProgressText: (String) -> Unit,
-        inProgressFraction: (Double?) -> Unit
+        submissionDir: File                      // in mode 1 (direct submission) = project root;
+                                                  // in mode 2 (run config based submission) = directory specified in mapping file
     ): File {
         val baseDirPath = submissionDir.toPath()
         val zipFile = File(submissionDir, zipFilename)
@@ -100,9 +100,6 @@ class ZipFilesService() {
             if (zipFile.exists() && !zipFile.delete()) {
                 error(MarmosetSubmitterBundle.message("zipFilesService.error.cannotDeleteExistingZipFile", zipFile.absolutePath))
             }
-
-            inProgressText(MarmosetSubmitterBundle.message("zipFilesService.scanningProjectFiles"))
-            inProgressFraction(null)  // set reporter fraction to null to use indeterminate progress bar while scanning
 
             // create list of files to zip
             val filesToZip = submissionDir.walkTopDown()
@@ -133,20 +130,28 @@ class ZipFilesService() {
                 .toList()
 
             job.ensureActive()
-            inProgressFraction(0.0)  // set progress to 0 since files have not yet started zipping
 
-            // create the zip file
-            ZipOutputStream(FileOutputStream(zipFile)).use { zipOut ->
-                filesToZip.forEachIndexed { index, file ->
-                    job.ensureActive()
-                    inProgressText(MarmosetSubmitterBundle.message("zipFilesService.zippingFile", file.relativeTo(submissionDir)))
-                    addFileToZip(job, file, baseDirPath, zipOut)
-                    inProgressFraction((index + 1).toDouble() / filesToZip.size.coerceAtLeast(1))
+            if (filesToZip.isEmpty()) {
+                ZipOutputStream(FileOutputStream(zipFile)).use { }
+            } else {
+                reportProgressScope(size = filesToZip.size) { progress ->
+                    ZipOutputStream(FileOutputStream(zipFile)).use { zipOut ->
+                        filesToZip.forEach { file ->
+                            progress.itemStep(
+                                MarmosetSubmitterBundle.message(
+                                    "zipFilesService.zippingFile",
+                                    file.relativeTo(submissionDir)
+                                )
+                            ) {
+                                job.ensureActive()
+                                addFileToZip(job, file, baseDirPath, zipOut)
+                            }
+                        }
+                    }
                 }
             }
 
             job.ensureActive()
-            inProgressFraction(1.0)
             zippedSuccessfully = true
             return zipFile
         } finally {

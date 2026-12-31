@@ -9,8 +9,8 @@ import com.intellij.openapi.progress.currentThreadCoroutineScope
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.platform.ide.progress.withModalProgress
-import com.intellij.platform.util.progress.RawProgressReporter
-import com.intellij.platform.util.progress.reportRawProgress
+import com.intellij.platform.util.progress.ProgressReporter
+import com.intellij.platform.util.progress.reportProgressScope
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
 import edu.ycp.cs.marmosetsubmitter.dialog.LoginDialog
 import edu.ycp.cs.marmosetsubmitter.services.AssignmentInfo
@@ -112,8 +112,9 @@ class SubmitAction : AnAction() {
                 project,
                 MarmosetSubmitterBundle.message("submitAction.submissionDialogTitle")
             ) {
-                reportRawProgress { reporter ->
-                    performSubmission(project, reporter)
+                // five steps to complete
+                reportProgressScope(size = 5) { progress ->
+                    performSubmission(project, progress)
                 }
             }
         } catch (e: NoRunConfigurationException) {
@@ -147,34 +148,35 @@ class SubmitAction : AnAction() {
     }
 
     /**
-     * Performs the submission steps in order, updating the progress dialog
-     * between steps. Exceptions thrown by a step propagate back up to the
-     * caller [submit].
+     * Performs the submission steps in order, reporting progress through the
+     * public step-based coroutine progress API. Exceptions thrown by a step
+     * propagate back up to the caller [submit].
      *
      * @param project  The current project.
-     * @param reporter The progress reporter of the enclosing modal progress dialog.
+     * @param progress The progress reporter of the enclosing modal progress dialog.
      *
      * @return The [SubmissionResult] of the submission.
      */
-    private suspend fun performSubmission(project: Project, reporter: RawProgressReporter): SubmissionResult {
-        reporter.text(MarmosetSubmitterBundle.message("submitAction.loadingPluginConfig"))
-        reporter.fraction(null)  // null selects an indeterminate progress bar
-        val config = loadConfig(project)
+    private suspend fun performSubmission(project: Project, progress: ProgressReporter): SubmissionResult {
+        val config = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.loadingPluginConfig")) {
+            loadConfig(project)
+        }
 
-        reporter.text(MarmosetSubmitterBundle.message("submitAction.loadingAssignmentInfo"))
-        val assignmentInfo = loadAssignmentInfo(project, config)
+        val assignmentInfo = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.loadingAssignmentInfo")) {
+            loadAssignmentInfo(project, config)
+        }
 
-        reporter.text(MarmosetSubmitterBundle.message("submitAction.creatingZipArchive"))
-        val zipFile = createZip(config, assignmentInfo, reporter)
+        val zipFile = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.creatingZipArchive")) {
+            createZip(config, assignmentInfo)
+        }
 
-        // zipping leaves the bar at 100%; the remaining steps cannot report a fraction,
-        // so switch back to indeterminate progress bar
-        reporter.fraction(null)
-        reporter.text(MarmosetSubmitterBundle.message("submitAction.gettingCredentials"))
-        val credentials = getCredentials(project) ?: return SubmissionResult.LoginCanceled
+        val credentials = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.gettingCredentials")) {
+            getCredentials(project)
+        } ?: return SubmissionResult.LoginCanceled
 
-        reporter.text(MarmosetSubmitterBundle.message("submitAction.uploading", assignmentInfo.projectNumber))
-        return uploadSubmission(zipFile, credentials, assignmentInfo, config)
+        return progress.itemStep(MarmosetSubmitterBundle.message("submitAction.uploading", assignmentInfo.projectNumber)) {
+            uploadSubmission(zipFile, credentials, assignmentInfo, config)
+        }
     }
 
     /**
@@ -296,7 +298,6 @@ class SubmitAction : AnAction() {
      *
      * @param config         The plugin configuration containing zip options and exclusion rules.
      * @param assignmentInfo The parsed assignment info used to construct the zip filename.
-     * @param reporter       The progress reporter that receives zipping progress.
      *
      * @return A [File] reference to the created zip file.
      *
@@ -305,8 +306,7 @@ class SubmitAction : AnAction() {
      */
     private suspend fun createZip(
         config: PluginConfig,
-        assignmentInfo: AssignmentInfo,
-        reporter: RawProgressReporter
+        assignmentInfo: AssignmentInfo
     ): File =
         withContext(Dispatchers.IO) {
             ZipFilesService().zipProject(
@@ -316,9 +316,7 @@ class SubmitAction : AnAction() {
                 excludedExtensions  = config.excludedExtensions,
                 excludedFilenames   = config.excludedFilenames,
                 excludedDirectories = config.excludedDirectories,
-                submissionDir       = assignmentInfo.submissionDir,
-                inProgressText      = { text -> reporter.text(text) },
-                inProgressFraction  = { fraction -> reporter.fraction(fraction) }
+                submissionDir       = assignmentInfo.submissionDir
             )
         }
 

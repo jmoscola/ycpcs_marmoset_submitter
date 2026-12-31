@@ -1,8 +1,9 @@
 package edu.ycp.cs.marmosetsubmitter.services
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -43,7 +44,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
     /**
      * Adapter for the suspending [ZipFilesService.zipProject]. Blocks
      * until zipping finishes, and fails the test (instead of hanging it) if
-     * that takes longer than 10 seconds.
+     * that takes longer than 30 seconds.
      */
     private fun zip(
         zipFilename: String = "test.zip",
@@ -52,9 +53,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         excludedExtensions: Set<String> = emptySet(),
         excludedFilenames: Set<String> = emptySet(),
         excludedDirectories: Set<String> = emptySet(),
-        submissionDir: File = projectDir,
-        inProgressText: (String) -> Unit = {},
-        inProgressFraction: (Double?) -> Unit = {}
+        submissionDir: File = projectDir
     ): File = runBlocking {
         withTimeout(30_000.milliseconds) {
             ZipFilesService().zipProject(
@@ -64,9 +63,7 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
                 excludedExtensions  = excludedExtensions,
                 excludedFilenames   = excludedFilenames,
                 excludedDirectories = excludedDirectories,
-                submissionDir       = submissionDir,
-                inProgressText      = inProgressText,
-                inProgressFraction  = inProgressFraction
+                submissionDir       = submissionDir
             )
         }
     }
@@ -515,47 +512,43 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         assertFalse(result.readText().startsWith("old content"))
     }
 
-    // ── Progress reporting and zip cancellation ──────────────────────────────
+    // ── Empty zip and cancellation ────────────────────────────────────────────
 
-    fun testProgressIsReported() {
+    fun testZipWithNoMatchingFilesCreatesEmptyArchive() {
         createFile("main.cpp")
-        createFile("main.h")
 
-        val texts = mutableListOf<String>()
-        val fractions = mutableListOf<Double?>()
-        zip(inProgressText = { texts += it }, inProgressFraction = { fractions += it })
+        val zipFile = zip(allowedFilenames = emptySet())
 
-        // scanning phase is indeterminate, then determinate, ending at 100%
-        assertEquals(MarmosetSubmitterBundle.message("zipFilesService.scanningProjectFiles"), texts.first())
-        assertNull(fractions.first())
-        assertEquals(1.0, fractions.last())
-        val values = fractions.filterNotNull()
-        assertEquals(values.sorted(), values)   // never goes backwards
-        assertTrue(texts.any { it.contains("main.cpp") })
-        assertTrue(texts.any { it.contains("main.h") })
+        assertTrue(zipFile.exists())
+        assertTrue(zipEntryNames(zipFile).isEmpty())
     }
 
     fun testCancelingDeletesPartialZip() {
         createFile("a.txt")
         createFile("b.txt")
         createFile("c.txt")
+        val largeFile = File(projectDir, "large.bin")
+        largeFile.writeBytes(ByteArray(32 * 1024 * 1024).also { java.util.Random(0).nextBytes(it) })
 
         var zipJob: Job? = null
         runBlocking {
             withTimeout(30_000.milliseconds) {
-                zipJob = launch {
+                val job = launch(Dispatchers.IO) {
                     ZipFilesService().zipProject(
                         zipFilename         = "test.zip",
                         excludedExtensions  = emptySet(),
                         excludedFilenames   = emptySet(),
                         excludedDirectories = emptySet(),
-                        submissionDir       = projectDir,
-                        // cancel as soon as the first file starts zipping
-                        inProgressText      = { text -> if (text.contains(".txt")) zipJob?.cancel() },
-                        inProgressFraction  = {}
+                        submissionDir       = projectDir
                     )
                 }
-                zipJob.join()
+                zipJob = job
+                val zipFile = File(projectDir, "test.zip")
+                while (!zipFile.exists() && job.isActive) {
+                    delay(1.milliseconds)
+                }
+                job.cancel()
+                job.join()
             }
         }
         assertTrue(zipJob!!.isCancelled)
