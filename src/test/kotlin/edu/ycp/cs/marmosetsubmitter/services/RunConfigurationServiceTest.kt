@@ -22,6 +22,17 @@ class RunConfigurationServiceTest : BasePlatformTestCase() {
         assertNull(result)
     }
 
+    fun testGetSelectedRunConfigurationNameDoesNotHideUnexpectedLookupFailure() {
+        val expected = IllegalStateException("Run configuration lookup failed")
+        val service = RunConfigurationService(project) { throw expected }
+
+        val actual = runCatching {
+            service.getSelectedRunConfigurationName()
+        }.exceptionOrNull()
+
+        assertSame(expected, actual)
+    }
+
     // ── Run configuration selected ────────────────────────────────────────────
 
     fun testGetSelectedRunConfigurationNameReturnsCorrectName() {
