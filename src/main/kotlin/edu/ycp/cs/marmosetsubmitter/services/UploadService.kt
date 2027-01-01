@@ -62,7 +62,7 @@ class UploadService(
      * @param assignmentInfo The parsed assignment info containing the course
      *                       name, project number, and semester.
      * @param submissionUrl  The URL of the Marmoset submission server,
-     *                       sourced from the project configuration file.
+     *                       sourced from the plugin configuration file.
      *
      * @throws UploadException       if the server returns a non-2xx response or a network failure occurs.
      * @throws CancellationException if the upload is canceled through coroutine cancellation.
@@ -138,7 +138,7 @@ class UploadService(
      * @param assignmentInfo   The parsed assignment info containing the course
      *                         name, project number, and semester.
      * @param submissionUrl    The URL of the Marmoset submission server,
-     *                         sourced from the project configuration file.
+     *                         sourced from the plugin configuration file.
      * @param activeConnection An atomic reference used to publish the active
      *                         [HttpURLConnection] so that the coroutine cancellation
      *                         handler can attempt to disconnect it.

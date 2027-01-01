@@ -20,14 +20,14 @@ import java.util.zip.ZipOutputStream
  * for submission to the Marmoset server.
  *
  * Files are included or excluded based on the following rules, all of
- * which are sourced from the project configuration file:
- *   - Only files with names in [allowedFilenames] are included
- *     (if null, all filenames are allowed ... more restrictive than [allowedExtensions])
- *   - Only files with extensions in [allowedExtensions] are included
+ * which are sourced from the plugin configuration file:
+ *   - Only files with names in the allowedFilenames list are included
+ *     (if null, all filenames are allowed ... more restrictive than allowedExtensions)
+ *   - Only files with extensions in the allowedExtensions list are included
  *     (if null, all extensions are allowed)
- *   - Files with names in [excludedFilenames] are excluded
- *   - Files with extensions in [excludedExtensions] are excluded
- *   - Directories with names in [excludedDirectories] are not recursed
+ *   - Files with names in the excludedFilenames list are excluded
+ *   - Files with extensions in the excludedExtensions list are excluded
+ *   - Directories with names in the excludedDirectories list are not recursed
  *     and their contents are excluded entirely
  *   - Wildcard patterns using '*' are supported for excluded filenames
  *     and excluded directories.
