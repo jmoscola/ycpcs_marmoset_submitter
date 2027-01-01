@@ -100,7 +100,7 @@ class SubmitAction : AnAction() {
                     submissionWorkflow().perform(project, progress)
                 }
             }
-        } catch (e: NoRunConfigurationException) {
+        } catch (_: NoRunConfigurationException) {
             showError(project, MarmosetSubmitterBundle.message("submitAction.error.noRunConfigSelected"))
             return
         } catch (e: ProcessCanceledException) {

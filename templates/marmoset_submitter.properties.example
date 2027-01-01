@@ -135,7 +135,7 @@ allowedExtensions=h,cpp
 # Any file whose extension appears in this list will be excluded regardless of
 # its location in the project directory tree. Useful for excluding build
 # artifacts and other generated files that should not be submitted.
-excludedExtensions=o,d,a,iml,log,stackdump,exe,zip,pl,bak
+excludedExtensions=o,d,a,class,obj,so,dylib,dll,iml,log,stackdump,exe,zip,pl,bak
 
 # Comma-separated list of exact filenames or wildcard patterns to
 # unconditionally exclude from the submission zip file.
@@ -154,7 +154,7 @@ excludedExtensions=o,d,a,iml,log,stackdump,exe,zip,pl,bak
 # instructor-provided files that students should not modify or submit.
 #
 # If omitted, no filenames are excluded.
-excludedFilenames=.DS_Store,marmoset_submitter.properties,Flags.h,tests.cpp
+excludedFilenames=.DS_Store,Thumbs.db,.env,.env.*,*.pem,*.key,id_rsa*,id_ed25519*,marmoset_submitter.properties,Flags.h,tests.cpp
 
 # Comma-separated list of directory names or wildcard patterns to exclude from
 # the submission zip file.
@@ -172,7 +172,7 @@ excludedFilenames=.DS_Store,marmoset_submitter.properties,Flags.h,tests.cpp
 # included in the submission, regardless of the other inclusion rules.
 #
 # If omitted, no directories are excluded.
-excludedDirectories=.git,.idea,.vs,.gradle,build,out,target,node_modules,cmake-build-*
+excludedDirectories=.git,.hg,.svn,.idea,.vs,.gradle,build,out,target,node_modules,cmake-build-*,__pycache__,.venv,venv
 
 
 #########################################################
@@ -196,8 +196,8 @@ zipFilenameSuffix=_submission
 # Set to 'false' (or omit entirely) to use the current system year automatically
 # via java.time.Year.now().
 #
-# Note: only the exact value 'true' (case-insensitive) is treated as true. Any
-# other value including 'yes' or '1' defaults to 'false'.
+# Note: values must be 'true' or 'false' (case-insensitive). Any other value,
+# including 'yes' or '1', causes a configuration error.
 #
 # Default: false (use system year)
 useAssignmentInfoYear=false
@@ -229,8 +229,8 @@ useAssignmentInfoYear=false
 #   Use this mode for projects that contain multiple assignments or milestones,
 #   each with a unique Marmoset submission destination.
 #
-# Note: only the exact value 'true' (case-insensitive) is treated as true. Any
-# other value including 'yes' or '1' defaults to 'false'.
+# Note: values must be 'true' or 'false' (case-insensitive). Any other value,
+# including 'yes' or '1', causes a configuration error.
 #
 # Default: false (Mode 1 - single assignment project)
 useRunConfigurationBasedSubmissions=false
