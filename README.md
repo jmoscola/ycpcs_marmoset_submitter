@@ -201,9 +201,10 @@ set(LimeLight_MS3   "assignment_info_ms3.cmake")
 > `marmoset_submitter.properties`. The filename `assignment_info_mapping.cmake`
 > is the recommended convention.
 
-> **Security note:** Use only trusted mapping files. Mapping values are expected
-> to be project-relative, but the plugin does not verify that resolved paths stay
-> inside the project; `..` path components or symbolic links may lead outside it.
+> **Security note:** Mapping file and assignment-info paths must be relative to
+> the project and resolve within it; paths that escape through `..` components
+> or symbolic links are rejected. Symbolic links encountered while collecting
+> submission files are excluded from the archive.
 
 ---
 

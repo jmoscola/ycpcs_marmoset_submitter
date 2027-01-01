@@ -3,6 +3,7 @@ package edu.ycp.cs.marmosetsubmitter.services
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
 import com.intellij.openapi.project.Project
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Data class representing the assignment information parsed from a CMake
@@ -112,10 +113,11 @@ class CMakeAssignmentInfoService(private val project: Project) {
      * @return An [AssignmentInfo] containing the parsed course name, term,
      *         project number, derived semester, and submission directory.
      * @throws IllegalStateException if the project base path cannot be
-     *         determined, if the file does not exist, if any required field
-     *         is absent from the file, or if [useAssignmentInfoYear] is true
-     *         and the YEAR field is absent from the file. Note that Kotlin's
-     *         [error] function is used to throw this exception.
+     *         determined, if the file or submission directory is outside the
+     *         project or does not exist, if any required field is absent from
+     *         the file, or if [useAssignmentInfoYear] is true and the YEAR
+     *         field is absent from the file. Note that Kotlin's [error]
+     *         function is used to throw this exception.
      */
     fun parse(
         filename: String,
@@ -127,17 +129,20 @@ class CMakeAssignmentInfoService(private val project: Project) {
                 MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.projectPathNotFound")
             )
 
-        val cmakeFile = File(basePath, filename)
+        val pathResolver = ProjectPathResolver(basePath)
+        val cmakeFilePath = pathResolver.resolveProjectRelativePath(filename)
+        val safeFilename = escapeHtml(filename)
 
-        if (!cmakeFile.exists()) {
+        if (!Files.isRegularFile(cmakeFilePath)) {
             error(
-                MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.assignmentInfoFileNotFound", filename)
+                MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.assignmentInfoFileNotFound", safeFilename)
             )
         }
 
+        val validatedSubmissionDir = pathResolver.resolveDirectoryInsideProject(submissionDir.toPath())
         val properties = mutableMapOf<String, String>()
 
-        cmakeFile.forEachLine { line ->
+        cmakeFilePath.toFile().forEachLine { line ->
             val match = SET_REGEX.find(line) ?: return@forEachLine
             val (key, value) = match.destructured
             properties[key] = value.trim()
@@ -145,17 +150,22 @@ class CMakeAssignmentInfoService(private val project: Project) {
 
         val year = if (useAssignmentInfoYear) {
             properties["YEAR"]
-                ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingYear", filename))
+                ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingYear", safeFilename))
         } else {
             java.time.Year.now().toString()
         }
 
         return AssignmentInfo(
-            courseName    = properties["COURSE_NAME"]    ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingCourseName", filename)),
-            term          = properties["TERM"]           ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingTerm", filename)),
-            projectNumber = properties["PROJECT_NUMBER"] ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingProjectNumber", filename)),
+            courseName    = properties["COURSE_NAME"]    ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingCourseName", safeFilename)),
+            term          = properties["TERM"]           ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingTerm", safeFilename)),
+            projectNumber = properties["PROJECT_NUMBER"] ?: error(MarmosetSubmitterBundle.message("cmakeAssignmentInfoService.error.missingProjectNumber", safeFilename)),
             semester      = "${properties["TERM"]} $year",
-            submissionDir = submissionDir
+            submissionDir = validatedSubmissionDir.toFile()
         )
     }
+
+    private fun escapeHtml(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
 }

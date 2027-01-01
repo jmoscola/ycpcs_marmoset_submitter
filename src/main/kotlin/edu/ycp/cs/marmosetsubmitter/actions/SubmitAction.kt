@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.nio.file.Paths
 
 /**
  * Action that handles the submission of a student's project to the YCPCS
@@ -174,7 +175,8 @@ class SubmitAction : AnAction() {
      * component (e.g. "CS370_Assign01_Fa25/assignment_info.cmake"), the
      * submission directory is that subdirectory. If the path is a filename
      * with no subdirectory component (e.g. "assign01_info.cmake"), the
-     * submission directory is the project root.
+     * submission directory is the project root. Both the mapping file and
+     * mapped assignment info file must resolve within the project directory.
      *
      * @param project The current project.
      * @param config  The plugin configuration.
@@ -182,8 +184,9 @@ class SubmitAction : AnAction() {
      * @return A [Pair] of the resolved assignment info filename and the
      *         resolved submission [File] directory.
      * @throws NoRunConfigurationException if Mode 2 is active and no run configuration is selected.
-     * @throws IllegalStateException if the project directory cannot be determined, the mapping
-     *         file is missing, or the selected run configuration has no entry in the mapping file.
+     * @throws IllegalStateException if the project directory cannot be determined, a configured
+     *         path is outside the project, a required file is missing, or the selected run
+     *         configuration has no entry in the mapping file.
      */
     private suspend fun resolveAssignmentInfoFilename(
         project: Project,
@@ -207,14 +210,11 @@ class SubmitAction : AnAction() {
             AssignmentMappingService(project).resolve(config.assignmentInfoFilename, runConfigName)
         }
 
-        // Derive the submission directory from the resolved path.
-        // If the path includes a subdirectory component, use that subdirectory.
-        // If the path has no subdirectory component (no '/'),
-        // fall back to the project root directory.
-        val subDirectory = assignmentInfoFilename
-            .substringBeforeLast("/", missingDelimiterValue = "")
-            .ifEmpty { "." }
-        return Pair(assignmentInfoFilename, File(projectDir, subDirectory))
+        val assignmentInfoPath = Paths.get(assignmentInfoFilename)
+        val submissionDir = assignmentInfoPath.parent
+            ?.let { File(projectDir, it.toString()) }
+            ?: projectDir
+        return Pair(assignmentInfoFilename, submissionDir)
     }
 
     /**

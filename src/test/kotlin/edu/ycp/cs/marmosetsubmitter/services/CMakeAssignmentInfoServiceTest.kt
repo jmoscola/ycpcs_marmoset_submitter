@@ -2,6 +2,7 @@ package edu.ycp.cs.marmosetsubmitter.services
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.io.File
+import java.nio.file.Files
 
 class CMakeAssignmentInfoServiceTest : BasePlatformTestCase() {
 
@@ -290,12 +291,160 @@ class CMakeAssignmentInfoServiceTest : BasePlatformTestCase() {
         }
     }
 
+    fun testParseEscapesHtmlCharactersInMissingFilename() {
+        var exception: IllegalStateException? = null
+        try {
+            CMakeAssignmentInfoService(project).parse(
+                filename      = "<draft&>.cmake",
+                submissionDir = projectDir
+            )
+        } catch (e: IllegalStateException) {
+            exception = e
+        }
+
+        assertNotNull(exception)
+        assertTrue(exception!!.message?.contains("&lt;draft&amp;&gt;.cmake") == true)
+    }
+
     fun testParseThrowsWhenFileInSubdirectoryNotFound() {
         assertThrows(IllegalStateException::class.java) {
             CMakeAssignmentInfoService(project).parse(
                 filename      = "CS370_Assign01_Fa25/assignment_info.cmake",
                 submissionDir = File(projectDir, "CS370_Assign01_Fa25")
             )
+        }
+    }
+
+    fun testParseNestedAssignmentInfoWithinProject() {
+        writeAssignmentInfoFile("nested/assignment_info.cmake", """
+            set(COURSE_NAME "CS 350")
+            set(TERM "Fall")
+            set(PROJECT_NUMBER "assign01")
+        """.trimIndent())
+
+        val info = CMakeAssignmentInfoService(project).parse(
+            filename = "nested/assignment_info.cmake",
+            submissionDir = File(projectDir, "nested")
+        )
+
+        assertEquals(File(projectDir, "nested").canonicalFile, info.submissionDir)
+    }
+
+    fun testParseRejectsAssignmentInfoPathOutsideProject() {
+        val outsideFile = File(projectDir.parentFile, "${projectDir.name}-outside-info.cmake")
+        outsideFile.writeText("""
+            set(COURSE_NAME "CS 350")
+            set(TERM "Fall")
+            set(PROJECT_NUMBER "assign01")
+        """.trimIndent())
+
+        try {
+            var exception: IllegalStateException? = null
+            try {
+                CMakeAssignmentInfoService(project).parse(
+                    filename = "../${outsideFile.name}",
+                    submissionDir = projectDir
+                )
+            } catch (e: IllegalStateException) {
+                exception = e
+            }
+            assertNotNull(exception)
+            assertTrue(exception!!.message?.contains("relative to") == true)
+        } finally {
+            outsideFile.delete()
+        }
+    }
+
+    fun testParseRejectsAbsoluteAssignmentInfoPath() {
+        val outsideFile = File(projectDir.parentFile, "${projectDir.name}-absolute-info.cmake")
+        outsideFile.writeText("""
+            set(COURSE_NAME "CS 350")
+            set(TERM "Fall")
+            set(PROJECT_NUMBER "assign01")
+        """.trimIndent())
+
+        try {
+            var exception: IllegalStateException? = null
+            try {
+                CMakeAssignmentInfoService(project).parse(
+                    filename = outsideFile.absolutePath,
+                    submissionDir = projectDir
+                )
+            } catch (e: IllegalStateException) {
+                exception = e
+            }
+            assertNotNull(exception)
+            assertTrue(exception!!.message?.contains("relative to") == true)
+        } finally {
+            outsideFile.delete()
+        }
+    }
+
+    fun testParseRejectsAssignmentInfoSymlinkOutsideProject() {
+        val outsideDir = Files.createTempDirectory("marmoset-cmake-outside")
+        val outsideFile = outsideDir.resolve("assignment_info.cmake")
+        Files.writeString(outsideFile, """
+            set(COURSE_NAME "CS 350")
+            set(TERM "Fall")
+            set(PROJECT_NUMBER "assign01")
+        """.trimIndent())
+        val symlink = projectDir.toPath().resolve("external_info.cmake")
+        Files.createSymbolicLink(symlink, outsideFile)
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                CMakeAssignmentInfoService(project).parse(
+                    filename = "external_info.cmake",
+                    submissionDir = projectDir
+                )
+            }
+        } finally {
+            Files.deleteIfExists(symlink)
+            Files.deleteIfExists(outsideFile)
+            Files.deleteIfExists(outsideDir)
+        }
+    }
+
+    fun testParseRejectsSubmissionDirectoryOutsideProject() {
+        writeAssignmentInfoFile("assignment_info.cmake", """
+            set(COURSE_NAME "CS 350")
+            set(TERM "Fall")
+            set(PROJECT_NUMBER "assign01")
+        """.trimIndent())
+        val outsideDir = Files.createTempDirectory("marmoset-submission-outside")
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                CMakeAssignmentInfoService(project).parse(
+                    filename = "assignment_info.cmake",
+                    submissionDir = outsideDir.toFile()
+                )
+            }
+        } finally {
+            Files.deleteIfExists(outsideDir)
+        }
+    }
+
+    fun testParseRejectsSubmissionDirectorySymlinkOutsideProject() {
+        writeAssignmentInfoFile("assignment_info.cmake", """
+            set(COURSE_NAME "CS 350")
+            set(TERM "Fall")
+            set(PROJECT_NUMBER "assign01")
+        """.trimIndent())
+        val outsideDir = Files.createTempDirectory("marmoset-submission-link-outside")
+        val symlink = projectDir.toPath().resolve("external_submission")
+        Files.createSymbolicLink(symlink, outsideDir)
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                CMakeAssignmentInfoService(project).parse(
+                    filename = "assignment_info.cmake",
+                    submissionDir = symlink.toFile()
+                )
+            }
+        } finally {
+            Files.deleteIfExists(symlink)
+            Files.deleteIfExists(outsideDir)
         }
     }
 

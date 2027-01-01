@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.nio.file.Files
 import java.util.zip.ZipFile
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -470,6 +471,54 @@ class ZipFilesServiceTest : BasePlatformTestCase() {
         assertTrue(entries.any  { it.endsWith("main.cpp") })
         assertFalse(entries.any { it.contains("build/") })
         assertFalse(entries.any { it.contains("cmake-build-debug/") })
+    }
+
+    fun testZipExcludesSymbolicLinksToFilesAndDirectories() {
+        val submissionDir = File(projectDir, "submission")
+        val outsideDir = File(projectDir, "outside")
+        submissionDir.mkdirs()
+        outsideDir.mkdirs()
+        File(submissionDir, "main.cpp").writeText("submission source")
+        File(outsideDir, "secret.txt").writeText("external file")
+        Files.createSymbolicLink(
+            File(submissionDir, "linked-file.txt").toPath(),
+            File(outsideDir, "secret.txt").toPath()
+        )
+        Files.createSymbolicLink(
+            File(submissionDir, "linked-directory").toPath(),
+            outsideDir.toPath()
+        )
+
+        val zipFile = zip(
+            zipFilename         = "test.zip",
+            excludedExtensions  = emptySet(),
+            excludedFilenames   = emptySet(),
+            excludedDirectories = emptySet(),
+            submissionDir       = submissionDir
+        )
+
+        val entries = zipEntryNames(zipFile)
+        assertTrue(entries.any { it.endsWith("main.cpp") })
+        assertFalse(entries.any { it.contains("linked-file") })
+        assertFalse(entries.any { it.contains("linked-directory") })
+        assertFalse(entries.any { it.contains("secret.txt") })
+    }
+
+    fun testZipRejectsFilenameOutsideSubmissionDirectory() {
+        createFile("main.cpp")
+        val outsideZip = File(projectDir.parentFile, "${projectDir.name}-outside.zip")
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                zip(
+                    zipFilename = "../${outsideZip.name}",
+                    submissionDir = projectDir
+                )
+            }
+            assertFalse(outsideZip.exists())
+        } finally {
+            outsideZip.delete()
+        }
     }
 
     // ── Zip file cleanup ─────────────────────────────────────────────────────

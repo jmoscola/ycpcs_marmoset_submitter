@@ -2,6 +2,7 @@ package edu.ycp.cs.marmosetsubmitter.services
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.io.File
+import java.nio.file.Files
 
 class AssignmentMappingServiceTest : BasePlatformTestCase() {
 
@@ -22,7 +23,20 @@ class AssignmentMappingServiceTest : BasePlatformTestCase() {
     }
 
     private fun writeMappingFile(filename: String, content: String) {
-        File(projectDir, filename).writeText(content)
+        val mappingFile = File(projectDir, filename)
+        mappingFile.parentFile.mkdirs()
+        mappingFile.writeText(content)
+
+        val projectRoot = projectDir.toPath().toAbsolutePath().normalize()
+        content.lineSequence().forEach { line ->
+            val value = Regex("""^\s*set\(\s*\w+\s+"?([^")]+)"?\s*\)""")
+                .find(line)?.groupValues?.get(1) ?: return@forEach
+            val target = projectRoot.resolve(value).normalize()
+            if (target.startsWith(projectRoot) && !Files.exists(target)) {
+                Files.createDirectories(target.parent)
+                Files.createFile(target)
+            }
+        }
     }
 
     // ── Successful resolution - subdirectory style ────────────────────────────
@@ -188,6 +202,117 @@ class AssignmentMappingServiceTest : BasePlatformTestCase() {
                 "nonexistent_mapping.cmake",
                 "DonQuixote"
             )
+        }
+    }
+
+    fun testResolveRejectsMappingFilenameOutsideProject() {
+        val outsideFile = File(projectDir.parentFile, "${projectDir.name}-outside-mapping.cmake")
+        outsideFile.writeText("set(DonQuixote assignment_info.cmake)")
+
+        try {
+            var exception: IllegalStateException? = null
+            try {
+                AssignmentMappingService(project).resolve("../${outsideFile.name}", "DonQuixote")
+            } catch (e: IllegalStateException) {
+                exception = e
+            }
+            assertNotNull(exception)
+            assertTrue(exception!!.message?.contains("relative to") == true)
+        } finally {
+            outsideFile.delete()
+        }
+    }
+
+    fun testResolveRejectsAbsoluteMappingFilename() {
+        val outsideFile = File(projectDir.parentFile, "${projectDir.name}-absolute-mapping.cmake")
+        outsideFile.writeText("set(DonQuixote assignment_info.cmake)")
+
+        var exception: IllegalStateException? = null
+        try {
+            try {
+                AssignmentMappingService(project).resolve(outsideFile.absolutePath, "DonQuixote")
+            } catch (e: IllegalStateException) {
+                exception = e
+            }
+        } finally {
+            outsideFile.delete()
+        }
+        assertNotNull(exception)
+        assertTrue(exception!!.message?.contains("relative to") == true)
+    }
+
+    fun testResolveRejectsMappingFileSymlinkOutsideProject() {
+        val outsideDir = Files.createTempDirectory("marmoset-mapping-outside")
+        val outsideFile = outsideDir.resolve("mapping.cmake")
+        Files.writeString(outsideFile, "set(DonQuixote assignment_info.cmake)")
+        val symlink = projectDir.toPath().resolve("external_mapping.cmake")
+        Files.createSymbolicLink(symlink, outsideFile)
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                AssignmentMappingService(project).resolve("external_mapping.cmake", "DonQuixote")
+            }
+        } finally {
+            Files.deleteIfExists(symlink)
+            Files.deleteIfExists(outsideFile)
+            Files.deleteIfExists(outsideDir)
+        }
+    }
+
+    fun testResolveRejectsMappedAssignmentInfoPathOutsideProject() {
+        val outsideFile = File(projectDir.parentFile, "${projectDir.name}-outside-info.cmake")
+        outsideFile.writeText("set(COURSE_NAME CS350)")
+        File(projectDir, "assignment_info_mapping.cmake")
+            .writeText("set(DonQuixote ../${outsideFile.name})")
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                AssignmentMappingService(project).resolve("assignment_info_mapping.cmake", "DonQuixote")
+            }
+        } finally {
+            outsideFile.delete()
+        }
+    }
+
+    fun testResolveRejectsAbsoluteMappedAssignmentInfoPath() {
+        val outsideFile = File(projectDir.parentFile, "${projectDir.name}-absolute-info.cmake")
+        outsideFile.writeText("set(COURSE_NAME CS350)")
+        File(projectDir, "assignment_info_mapping.cmake")
+            .writeText("set(DonQuixote ${outsideFile.absolutePath})")
+
+        try {
+            var exception: IllegalStateException? = null
+            try {
+                AssignmentMappingService(project).resolve("assignment_info_mapping.cmake", "DonQuixote")
+            } catch (e: IllegalStateException) {
+                exception = e
+            }
+            assertNotNull(exception)
+            assertTrue(exception!!.message?.contains("relative to") == true)
+        } finally {
+            outsideFile.delete()
+        }
+    }
+
+    fun testResolveRejectsMappedAssignmentInfoSymlinkOutsideProject() {
+        val outsideDir = Files.createTempDirectory("marmoset-info-outside")
+        val outsideFile = outsideDir.resolve("assignment_info.cmake")
+        Files.writeString(outsideFile, "set(COURSE_NAME CS350)")
+        val assignmentDir = projectDir.toPath().resolve("assignment")
+        Files.createDirectories(assignmentDir)
+        Files.createSymbolicLink(assignmentDir.resolve("assignment_info.cmake"), outsideFile)
+        File(projectDir, "assignment_info_mapping.cmake")
+            .writeText("set(DonQuixote assignment/assignment_info.cmake)")
+
+        try {
+            assertThrows(IllegalStateException::class.java) {
+                AssignmentMappingService(project).resolve("assignment_info_mapping.cmake", "DonQuixote")
+            }
+        } finally {
+            Files.deleteIfExists(assignmentDir.resolve("assignment_info.cmake"))
+            Files.deleteIfExists(assignmentDir)
+            Files.deleteIfExists(outsideFile)
+            Files.deleteIfExists(outsideDir)
         }
     }
 

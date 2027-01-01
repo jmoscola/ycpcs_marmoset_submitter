@@ -11,7 +11,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -29,6 +33,7 @@ import java.util.zip.ZipOutputStream
  *   - Files with extensions in the excludedExtensions list are excluded
  *   - Directories with names in the excludedDirectories list are not recursed
  *     and their contents are excluded entirely
+ *   - Symbolic links are never included or followed
  *   - Wildcard patterns using '*' are supported for excluded filenames
  *     and excluded directories.
  */
@@ -36,7 +41,8 @@ class ZipFilesService() {
 
     /**
      * Creates a zip file containing the project files that satisfy the
-     * specified inclusion and exclusion rules.
+     * specified inclusion and exclusion rules. Symbolic links are excluded
+     * so files outside the selected submission directory are never followed.
      *
      * This function reports each file as a coroutine progress step, performs
      * blocking file operations, and cooperates with coroutine cancellation. Call
@@ -79,7 +85,8 @@ class ZipFilesService() {
      *                            file is created inside this directory.
      * @return A [File] reference to the created zip file.
      * @throws IllegalStateException if the current coroutine context has no [Job],
-     *         or if an existing zip file cannot be deleted.
+     *         the zip filename is not a single filename, or an existing zip
+     *         file cannot be deleted.
      * @throws CancellationException if the coroutine is canceled while scanning
      *         or zipping files. Any partially created zip file is deleted.
      * @throws IOException if a source file cannot be read or the zip file cannot
@@ -95,8 +102,19 @@ class ZipFilesService() {
         submissionDir: File                      // in mode 1 (direct submission) = project root;
                                                   // in mode 2 (run config based submission) = directory specified in mapping file
     ): File {
-        val baseDirPath = submissionDir.toPath()
-        val zipFile = File(submissionDir, zipFilename)
+        val baseDirPath = submissionDir.toPath().toRealPath()
+        val canonicalSubmissionDir = baseDirPath.toFile()
+        val zipPath = try {
+            Paths.get(zipFilename)
+        } catch (_: InvalidPathException) {
+            error(MarmosetSubmitterBundle.message("zipFilesService.error.invalidZipFilename"))
+        }
+        if (zipPath.isAbsolute || zipPath.nameCount != 1 || zipPath.fileName?.toString() != zipFilename ||
+            zipFilename == "." || zipFilename == ".."
+        ) {
+            error(MarmosetSubmitterBundle.message("zipFilesService.error.invalidZipFilename"))
+        }
+        val zipFile = File(canonicalSubmissionDir, zipFilename)
         val job = currentCoroutineContext()[Job]?: error(MarmosetSubmitterBundle.message("zipFilesService.error.noJob"))
         var zippedSuccessfully = false
 
@@ -104,19 +122,21 @@ class ZipFilesService() {
             job.ensureActive()
 
             // remove an existing zip archive, if one exists
-            if (zipFile.exists() && !zipFile.delete()) {
+            if (Files.exists(zipFile.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                !Files.deleteIfExists(zipFile.toPath())
+            ) {
                 error(MarmosetSubmitterBundle.message("zipFilesService.error.cannotDeleteExistingZipFile", zipFile.absolutePath))
             }
 
             // create list of files to zip
-            val filesToZip = submissionDir.walkTopDown()
+            val filesToZip = canonicalSubmissionDir.walkTopDown()
                 .onEnter { dir ->
                     job.ensureActive()
-                    !matchesAnyPattern(dir.name, excludedDirectories)
+                    !Files.isSymbolicLink(dir.toPath()) && !matchesAnyPattern(dir.name, excludedDirectories)
                 }
                 .filter {
                     job.ensureActive()
-                    it.isFile
+                    !Files.isSymbolicLink(it.toPath()) && it.isFile
                 }
                 .filter {
                     job.ensureActive()
@@ -147,7 +167,7 @@ class ZipFilesService() {
                             progress.itemStep(
                                 MarmosetSubmitterBundle.message(
                                     "zipFilesService.zippingFile",
-                                    file.relativeTo(submissionDir)
+                                    file.relativeTo(canonicalSubmissionDir)
                                 )
                             ) {
                                 job.ensureActive()
@@ -163,8 +183,8 @@ class ZipFilesService() {
             return zipFile
         } finally {
             // delete a partial zip archive if cancellation or an exception prevented successful completion.
-            if (!zippedSuccessfully && zipFile.exists()) {
-                zipFile.delete()
+            if (!zippedSuccessfully && Files.exists(zipFile.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                Files.deleteIfExists(zipFile.toPath())
             }
         }
     }

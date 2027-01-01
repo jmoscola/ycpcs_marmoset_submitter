@@ -3,6 +3,7 @@ package edu.ycp.cs.marmosetsubmitter.services
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
 import com.intellij.openapi.project.Project
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Service that parses the assignment mapping file and resolves the
@@ -58,17 +59,19 @@ class AssignmentMappingService(private val project: Project) {
      * @return The path to the assignment info file for the given run
      *         configuration, relative to the project root directory.
      * @throws IllegalStateException if the project base path cannot be
-     *         determined, if the mapping file does not exist, or if the
-     *         run configuration name is not found in the mapping file.
+     *         determined, either path is not a regular file within the project,
+     *         or the run configuration name is not found in the mapping file.
      */
     fun resolve(mappingFilename: String, runConfigName: String): String {
         val basePath = project.basePath
             ?: error(MarmosetSubmitterBundle.message(
                 "assignmentMappingService.error.projectPathNotFound"))
 
-        val mappingFile = File(basePath, mappingFilename)
+        val pathResolver = ProjectPathResolver(basePath)
+        val mappingFilePath = pathResolver.resolveProjectRelativePath(mappingFilename)
+        val mappingFile = mappingFilePath.toFile()
 
-        if (!mappingFile.exists()) {
+        if (!Files.isRegularFile(mappingFilePath)) {
             error(MarmosetSubmitterBundle.message(
                 "assignmentMappingService.error.assignmentMappingFileNotFound", mappingFilename))
         }
@@ -81,10 +84,22 @@ class AssignmentMappingService(private val project: Project) {
             mappings[key] = value.trim()
         }
 
-        return mappings[runConfigName]
+        val assignmentInfoFilename = mappings[runConfigName]
             ?: error(MarmosetSubmitterBundle.message(
                 "assignmentMappingService.error.runConfigNotFound",
                 runConfigName,
                 mappingFilename))
+
+        val assignmentInfoPath = pathResolver.resolveProjectRelativePath(assignmentInfoFilename)
+        if (!Files.isRegularFile(assignmentInfoPath)) {
+            error(MarmosetSubmitterBundle.message(
+                "cmakeAssignmentInfoService.error.assignmentInfoFileNotFound",
+                assignmentInfoFilename))
+        }
+
+        return pathResolver.projectRoot
+            .relativize(assignmentInfoPath)
+            .toString()
+            .replace(File.separatorChar, '/')
     }
 }
