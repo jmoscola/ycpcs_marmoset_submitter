@@ -16,8 +16,8 @@ import java.io.File
  * @property semester      The full semester string derived from the term and
  *                         either the current system year (via [java.time.Year.now])
  *                         or the YEAR field in the CMake assignment info file,
- *                         depending on the value of [useAssignmentInfoYear]
- *                         in the project configuration (e.g. "Fall 2026").
+ *                         depending on the value of useAssignmentInfoYear
+ *                         in the plugin configuration file (e.g. "Fall 2026").
  * @property submissionDir The directory containing the files to be zipped
  *                         and submitted. In Mode 1 (single project), this is
  *                         always the project root directory. In Mode 2 (run

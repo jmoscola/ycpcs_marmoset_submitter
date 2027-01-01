@@ -75,7 +75,7 @@ submissionUrl=https://cs.ycp.edu/marmoset/bluej/SubmitProjectViaBlueJSubmitter
 #       Mode 1 above.
 #     - The plugin is capable of handling multiple run configurations per assignment
 #       as demonstrated with RollinTrain_MS1 (milestone #1) and RollinTrain_MS2
-#       (milestone #1).
+#       (milestone #2).
 #
 #   Example: assignmentInfoFilename=assignment_info_mapping.cmake
 assignmentInfoFilename=assignment_info.cmake

@@ -3,11 +3,13 @@ package edu.ycp.cs.marmosetsubmitter.services
 
 import com.intellij.platform.util.progress.reportProgressScope
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Path
 import java.util.zip.ZipEntry
@@ -42,8 +44,8 @@ class ZipFilesService() {
      * occurs during zipping, any partially created zip file is deleted before
      * the exception is propagated to the caller.
      *
-     * @param zipFilename         The name of the zip file to create in the project
-     *                            root directory. Any existing file with the same
+     * @param zipFilename         The name of the zip file to create inside
+     *                            [submissionDir]. Any existing file with the same
      *                            name will be overwritten.
      * @param allowedFilenames    A whitelist of exact filenames to include in the
      *                            zip file. A value of null indicates that all
@@ -76,7 +78,12 @@ class ZipFilesService() {
      *                            assignment mapping file is structured. The zip
      *                            file is created inside this directory.
      * @return A [File] reference to the created zip file.
-     * @throws IllegalStateException    if the zip file already exists and cannot be deleted
+     * @throws IllegalStateException if the current coroutine context has no [Job],
+     *         or if an existing zip file cannot be deleted.
+     * @throws CancellationException if the coroutine is canceled while scanning
+     *         or zipping files. Any partially created zip file is deleted.
+     * @throws IOException if a source file cannot be read or the zip file cannot
+     *         be written. Any partially created zip file is deleted.
      */
     suspend fun zipProject(
         zipFilename: String,

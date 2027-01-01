@@ -52,24 +52,4 @@ internal object MarmosetSubmitterBundle {
     ): @Nls String {
         return INSTANCE.getMessage(key, *params)
     }
-
-    /**
-     * Retrieves a lazy reference to a localized string from
-     * MarmosetSubmitterBundle.properties for the specified key. The message is
-     * not resolved until the returned supplier is invoked, making this method
-     * suitable for use in contexts where the string is needed lazily, such as
-     * action descriptions or tooltip text that is only evaluated when displayed.
-     *
-     * @param key    The property key to look up in MarmosetSubmitterBundle.properties.
-     * @param params Optional parameters to substitute into the message string.
-     * @return A [Supplier] that resolves to the localized string with all
-     *         parameters substituted when invoked.
-     */
-    @Suppress("unused")
-    fun lazyMessage(
-        @PropertyKey(resourceBundle = BUNDLE) key: String,
-        vararg params: Any
-    ): Supplier<@Nls String> {
-        return INSTANCE.getLazyMessage(key, *params)
-    }
 }

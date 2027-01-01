@@ -9,7 +9,6 @@ import com.intellij.openapi.progress.currentThreadCoroutineScope
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.platform.ide.progress.withModalProgress
-import com.intellij.platform.util.progress.ProgressReporter
 import com.intellij.platform.util.progress.reportProgressScope
 import edu.ycp.cs.marmosetsubmitter.MarmosetSubmitterBundle
 import edu.ycp.cs.marmosetsubmitter.dialog.LoginDialog
@@ -63,21 +62,6 @@ import java.io.IOException
 class SubmitAction : AnAction() {
 
     /**
-     * The result of a submission attempt that ran to completion without
-     * throwing. Failures other than a failed upload are reported by exception.
-     */
-    private sealed interface SubmissionResult {
-        /** The user canceled the login dialog. */
-        data object LoginCanceled : SubmissionResult
-
-        /** The upload succeeded. */
-        data class UploadSucceeded(val projectNumber: String) : SubmissionResult
-
-        /** The upload failed; carries the message prepared by [UploadService]. */
-        data class UploadFailed(val error: Exception) : SubmissionResult
-    }
-
-    /**
      * Invoked when the user triggers the 'Submit to Marmoset' action from either
      * the main toolbar or the Tools menu. Launches the submission workflow in a
      * coroutine so the event dispatch thread is never blocked.
@@ -114,7 +98,7 @@ class SubmitAction : AnAction() {
             ) {
                 // five steps to complete
                 reportProgressScope(size = 5) { progress ->
-                    performSubmission(project, progress)
+                    submissionWorkflow().perform(project, progress)
                 }
             }
         } catch (e: NoRunConfigurationException) {
@@ -128,10 +112,7 @@ class SubmitAction : AnAction() {
         } catch (e: Exception) {
             showError(
                 project,
-                MarmosetSubmitterBundle.message(
-                    "submitAction.submissionFailed",
-                    e.message ?: MarmosetSubmitterBundle.message("submitAction.error.unknown")
-                )
+                submissionFailureMessage(e)
             )
             return
         }
@@ -148,36 +129,17 @@ class SubmitAction : AnAction() {
     }
 
     /**
-     * Performs the submission steps in order, reporting progress through the
-     * public step-based coroutine progress API. Exceptions thrown by a step
-     * propagate back up to the caller [submit].
+     * Binds the submission operations to the progress-reporting workflow.
      *
-     * @param project  The current project.
-     * @param progress The progress reporter of the enclosing modal progress dialog.
-     *
-     * @return The [SubmissionResult] of the submission.
+     * @return A workflow that coordinates the submission stages.
      */
-    private suspend fun performSubmission(project: Project, progress: ProgressReporter): SubmissionResult {
-        val config = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.loadingPluginConfig")) {
-            loadConfig(project)
-        }
-
-        val assignmentInfo = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.loadingAssignmentInfo")) {
-            loadAssignmentInfo(project, config)
-        }
-
-        val zipFile = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.creatingZipArchive")) {
-            createZip(config, assignmentInfo)
-        }
-
-        val credentials = progress.itemStep(MarmosetSubmitterBundle.message("submitAction.gettingCredentials")) {
-            getCredentials(project)
-        } ?: return SubmissionResult.LoginCanceled
-
-        return progress.itemStep(MarmosetSubmitterBundle.message("submitAction.uploading", assignmentInfo.projectNumber)) {
-            uploadSubmission(zipFile, credentials, assignmentInfo, config)
-        }
-    }
+    private fun submissionWorkflow() = SubmissionWorkflow(
+        loadConfig = ::loadConfig,
+        loadAssignmentInfo = ::loadAssignmentInfo,
+        createZip = ::createZip,
+        getCredentials = ::getCredentials,
+        uploadSubmission = ::uploadSubmission
+    )
 
     /**
      * Loads and parses the plugin configuration file (marmoset_submitter.properties)
@@ -277,7 +239,7 @@ class SubmitAction : AnAction() {
         project: Project,
         config: PluginConfig
     ): AssignmentInfo {
-        val (assignmentInfoFilename, submissionDir) = resolveAssignmentInfoFilename(project, config)
+        val [assignmentInfoFilename, submissionDir] = resolveAssignmentInfoFilename(project, config)
 
         return withContext(Dispatchers.IO) {
             CMakeAssignmentInfoService(project).parse(
@@ -443,7 +405,6 @@ class SubmitAction : AnAction() {
      * @param error   The exception that caused the upload to fail.
      */
     private suspend fun showUploadError(project: Project, error: Exception) {
-        val detail = error.message ?: MarmosetSubmitterBundle.message("submitAction.error.unknown")
-        showError(project, MarmosetSubmitterBundle.message("submitAction.submissionFailed", detail))
+        showError(project, submissionFailureMessage(error))
     }
 }

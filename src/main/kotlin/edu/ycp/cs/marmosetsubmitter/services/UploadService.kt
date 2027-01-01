@@ -76,7 +76,7 @@ class UploadService(
         assignmentInfo: AssignmentInfo,
         submissionUrl: String
     ) {
-        // create a local references for the connection that will be created in uploadBlocking
+        // create a local reference for the connection that will be created in uploadBlocking
         // useful so that the HTTP connection can be disconnected if the user cancels the upload
         // prior to completion; the uploadBlocking thread will assign this value upon creating the
         // actual connection

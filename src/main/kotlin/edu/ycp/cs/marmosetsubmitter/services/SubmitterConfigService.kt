@@ -13,9 +13,12 @@ import java.util.Properties
  * exclusion rules.
  *
  * @property submissionUrl          The URL of the Marmoset submission server. Required.
- * @property assignmentInfoFilename The name of the CMake assignment info file
- *                                  in the project root directory. Required.
-  * @property useAssignmentInfoYear If true, the submission year is read from the
+ * @property assignmentInfoFilename The filename of the CMake assignment info file
+ *                                  in Mode 1, or the assignment info mapping file
+ *                                  in Mode 2. Required. In Mode 2, mapping values
+ *                                  may point to assignment info files in project
+ *                                  subdirectories.
+ * @property useAssignmentInfoYear  If true, the submission year is read from the
  *                                  YEAR field in the CMake assignment info file.
  *                                  If false, the current system year is determined
  *                                  automatically via [java.time.Year.now].

@@ -18,9 +18,8 @@ import javax.swing.*
  *                  username field, or null if no credentials have been saved.
  * @param password  The previously saved password to pre-populate in the
  *                  password field, or null if no credentials have been saved.
- * @see LoginCredentialsService
  */
-class LoginDialog(private val project: Project, username: String?, password: String?) : DialogWrapper(project) {
+class LoginDialog(project: Project, username: String?, password: String?) : DialogWrapper(project) {
 
     private val usernameField = JTextField()
     private val passwordField = JPasswordField()
@@ -29,7 +28,6 @@ class LoginDialog(private val project: Project, username: String?, password: Str
         title = MarmosetSubmitterBundle.message("loginDialog.title")
 
         // Load saved credentials from persistent storage
-//        val loginService = LoginCredentialsService(project)
         usernameField.text = username ?: ""
         passwordField.text = password ?: ""
 

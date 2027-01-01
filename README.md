@@ -291,7 +291,7 @@ Once the plugin is installed and the project is configured:
 | `No Run Configuration is selected` | No JetBrains Run Configuration is selected (Mode 2 only) |
 | `Run configuration '...' was not found in the mapping file` | The selected Run Configuration name has no entry in the assignment info mapping file (Mode 2 only) |
 | `Invalid username or password` | The credentials provided were rejected by the Marmoset server (HTTP 403) |
-| `Invalid course or assignment name` | The course name or assignment name does not match Marmoset (HTTP 404) |
+| `Invalid semester, course, or assignment name` | The semester, course name, or assignment name does not match Marmoset (HTTP 404) |
 
 ---
 
