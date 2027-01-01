@@ -131,7 +131,7 @@ class SubmitterConfigServiceTest : BasePlatformTestCase() {
         writeConfig("""
             submissionUrl=https://cs.ycp.edu/marmoset/submit
             assignmentInfoFilename=assignment_info_mapping.cmake
-            useRunConfigurationBasedSubmissions=TRUE
+            useRunConfigurationBasedSubmissions=TRUE${' '}
         """.trimIndent())
 
         val config = SubmitterConfigService(project).load()
@@ -139,17 +139,21 @@ class SubmitterConfigServiceTest : BasePlatformTestCase() {
         assertTrue(config.useRunConfigurationBasedSubmissions)
     }
 
-    fun testUseRunConfigurationBasedSubmissionsDefaultsToFalseForInvalidValue() {
+    fun testUseRunConfigurationBasedSubmissionsRejectsInvalidValue() {
         writeConfig("""
             submissionUrl=https://cs.ycp.edu/marmoset/submit
             assignmentInfoFilename=assignment_info.cmake
             useRunConfigurationBasedSubmissions=yes
         """.trimIndent())
 
-        val config = SubmitterConfigService(project).load()
+        val exception = runCatching {
+            SubmitterConfigService(project).load()
+        }.exceptionOrNull()
 
-        // Kotlin's toBoolean() returns false for anything other than "true"
-        assertFalse(config.useRunConfigurationBasedSubmissions)
+        assertTrue(exception is IllegalStateException)
+        assertTrue(exception?.message.orEmpty().contains("useRunConfigurationBasedSubmissions"))
+        assertTrue(exception?.message.orEmpty().contains("yes"))
+        assertTrue(exception?.message.orEmpty().contains("true or false"))
     }
 
     fun testModeOneConfigLoadsCorrectlyWithoutRunConfigProperty() {
@@ -369,7 +373,7 @@ class SubmitterConfigServiceTest : BasePlatformTestCase() {
         writeConfig("""
             submissionUrl=https://cs.ycp.edu/marmoset/submit
             assignmentInfoFilename=assignment_info.cmake
-            useAssignmentInfoYear=TRUE
+            useAssignmentInfoYear=TRUE${' '}
         """.trimIndent())
 
         val config = SubmitterConfigService(project).load()
@@ -377,17 +381,20 @@ class SubmitterConfigServiceTest : BasePlatformTestCase() {
         assertTrue(config.useAssignmentInfoYear)
     }
 
-    fun testUseAssignmentInfoYearDefaultsToFalseForInvalidValue() {
+    fun testUseAssignmentInfoYearRejectsBlankValue() {
         writeConfig("""
             submissionUrl=https://cs.ycp.edu/marmoset/submit
             assignmentInfoFilename=assignment_info.cmake
-            useAssignmentInfoYear=yes
+            useAssignmentInfoYear=
         """.trimIndent())
 
-        val config = SubmitterConfigService(project).load()
+        val exception = runCatching {
+            SubmitterConfigService(project).load()
+        }.exceptionOrNull()
 
-        // Kotlin's toBoolean() returns false for anything other than "true"
-        assertFalse(config.useAssignmentInfoYear)
+        assertTrue(exception is IllegalStateException)
+        assertTrue(exception?.message.orEmpty().contains("useAssignmentInfoYear"))
+        assertTrue(exception?.message.orEmpty().contains("true or false"))
     }
 
     // ── Whitespace trimming ──────────────────────────────────────────────────

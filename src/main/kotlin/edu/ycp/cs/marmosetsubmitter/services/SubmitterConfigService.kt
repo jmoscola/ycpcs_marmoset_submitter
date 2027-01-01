@@ -102,6 +102,7 @@ class SubmitterConfigService(private val project: Project) {
      *   - assignmentInfoFilename
      *
      * Optional properties (with defaults):
+     *   - useRunConfigurationBasedSubmissions (default: false - direct file mode)
      *   - useAssignmentInfoYear (default: false - use system year)
      *   - allowedExtensions     (default: null - allow all extensions)
      *   - allowedFilenames      (default: null - allow all filenames)
@@ -113,7 +114,8 @@ class SubmitterConfigService(private val project: Project) {
      * @return A [PluginConfig] containing the parsed configuration values.
      * @throws IllegalStateException if the project base path cannot be
      *         determined, if the configuration file does not exist, or if
-     *         a required property is absent from the configuration file.
+     *         a required property is absent or a boolean property has a value
+     *         other than true or false.
      */
     fun load(): PluginConfig {
         val basePath = project.basePath
@@ -131,8 +133,8 @@ class SubmitterConfigService(private val project: Project) {
         return PluginConfig(
             submissionUrl                       = props.require("submissionUrl"),
             assignmentInfoFilename              = props.require("assignmentInfoFilename"),
-            useRunConfigurationBasedSubmissions = props.getProperty("useRunConfigurationBasedSubmissions", "false").toBoolean(),
-            useAssignmentInfoYear               = props.getProperty("useAssignmentInfoYear", "false").toBoolean(),
+            useRunConfigurationBasedSubmissions = props.parseBoolean("useRunConfigurationBasedSubmissions"),
+            useAssignmentInfoYear               = props.parseBoolean("useAssignmentInfoYear"),
             allowedFilenames                    = props.parseSet("allowedFilenames"),     // null = no restriction; if set, allow only these filenames
             allowedExtensions                   = props.parseSet("allowedExtensions"),    // null = allow all; emptySet = allow nothing
             excludedExtensions                  = props.parseSet("excludedExtensions")    ?: emptySet(),
@@ -155,6 +157,31 @@ class SubmitterConfigService(private val project: Project) {
     private fun Properties.parseSet(key: String): Set<String>? {
         val value = getProperty(key) ?: return null
         return value.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    /**
+     * Parses an optional boolean property, rejecting values other than true or false.
+     *
+     * @param key The property key to look up.
+     * @return The parsed value, or false if the property is not present.
+     * @throws IllegalStateException if the property value is neither true nor false.
+     */
+    private fun Properties.parseBoolean(key: String): Boolean {
+        val value = getProperty(key) ?: return false
+        val trimmedValue = value.trim()
+
+        return when {
+            trimmedValue.equals("true", ignoreCase = true) -> true
+            trimmedValue.equals("false", ignoreCase = true) -> false
+            else -> error(
+                MarmosetSubmitterBundle.message(
+                    "submitterConfigService.error.invalidBoolean",
+                    key,
+                    value,
+                    CONFIG_FILENAME
+                )
+            )
+        }
     }
 
     /**
