@@ -17,7 +17,6 @@ import edu.ycp.cs.marmosetsubmitter.services.AssignmentMappingService
 import edu.ycp.cs.marmosetsubmitter.services.CMakeAssignmentInfoService
 import edu.ycp.cs.marmosetsubmitter.services.LoginCredentialsService
 import edu.ycp.cs.marmosetsubmitter.services.MarmosetCredentials
-import edu.ycp.cs.marmosetsubmitter.services.NoRunConfigurationException
 import edu.ycp.cs.marmosetsubmitter.services.PluginConfig
 import edu.ycp.cs.marmosetsubmitter.services.RunConfigurationService
 import edu.ycp.cs.marmosetsubmitter.services.SubmitterConfigService
@@ -407,4 +406,7 @@ class SubmitAction : AnAction() {
     private suspend fun showUploadError(project: Project, error: Exception) {
         showError(project, submissionFailureMessage(error))
     }
+
+    /** Exception thrown when Mode 2 has no selected run configuration. */
+    private class NoRunConfigurationException : Exception()
 }

@@ -30,9 +30,3 @@ class RunConfigurationService(
      */
     fun getSelectedRunConfigurationName(): String? = selectedConfigurationNameProvider()
 }
-
-/**
- * Exception thrown by [SubmitAction] if no run configuration is
- * selected.
- */
-class NoRunConfigurationException : Exception()
