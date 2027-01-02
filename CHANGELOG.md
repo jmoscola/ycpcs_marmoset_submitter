@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Moved archive creation and server communication to I/O dispatchers, keeping the IDE more responsive during large ZIP operations and slow uploads.
+- Replaced raw progress updates with coroutine-based progress stages during submission and archive creation.
+- Raised the minimum supported IDE version to 2025.3 (build 253).
+
+### Fixed
+
+- Improved upload error messages for DNS resolution failures, refused connections, timeouts, and HTTP errors.
+- Invalid optional boolean settings now produce a configuration error instead of silently selecting `false`.
+- Unexpected Run Configuration lookup failures are reported as failures rather than as “no configuration selected.”
+
+### Security
+
+- Reject configured and mapped paths that escape the project; do not include symbolic links in submitted archives when they could lead outside the submission tree.
+- Redact passwords from the credentials object’s string representation.
+
 ## [1.3.1] - 2026-09-08
 
 ### Changed
